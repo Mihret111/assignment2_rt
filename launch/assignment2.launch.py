@@ -12,7 +12,7 @@ def generate_launch_description():
         ),
         # Start Safety Node
         Node(
-            package='assignment1_rt',
+            package='assignment2_rt',
             executable='safety_node',
             name='safety_node',
             output='screen'

@@ -45,13 +45,13 @@ graph TD
 
 ## List of Components and Files
 ```
-assignment1_rt/
+assignment2_rt/
 ├── CMakeLists.txt       # Build configuration
 ├── package.xml          # Package dependencies and metadata
 ├── Makefile             # Helper for building and running
 ├── ReadMe.md            # This documentation
 ├── launch/
-│   └── assignment1.launch.py # Launch file (basic)
+│   └── assignment2.launch.py # Launch file (basic)
 ├── spawner/
 │   └── turtle_spawn.py  # Python script to spawn turtle2
 └── src/
@@ -71,7 +71,7 @@ assignment1_rt/
 ### Build Instructions
 1. To utilize the provided Makefile, navigate to the following directory 
 ```bash
-cd /assignment1_rt
+cd /assignment2_rt
 ```
 2. Build the package:
 ```bash

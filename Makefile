@@ -1,10 +1,10 @@
-# Makefile for assignment1_rt
+# Makefile for assignment2_rt
 
-# Workspace root (assuming we are in src/assignment1_rt)
+# Workspace root (assuming we are in src/assignment2_rt)
 WS_DIR = ../..
 
 # Package name
-PKG_NAME = assignment1_rt
+PKG_NAME = assignment2_rt
 
 .PHONY: all build clean run run_sim run_spawner run_safety run_ui
 

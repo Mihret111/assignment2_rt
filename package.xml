@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>assignment1_rt</name>
+  <name>assignment2_rt</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
   <maintainer email="mihret-k@todo.todo">mihret-k</maintainer>
