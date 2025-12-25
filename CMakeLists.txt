@@ -7,6 +7,8 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)    # Find rosidl
+
 # uncomment the following section in order to fill in
 # further dependencies manually.
 # find_package(<dependency> REQUIRED)
@@ -14,6 +16,13 @@ find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(turtlesim REQUIRED)
 find_package(std_msgs REQUIRED)
+
+# Generate interfaces
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/ClosestObstacle.msg"
+  "srv/SetThreshold.srv"
+  "srv/GetAverageCmd.srv"
+)
 
 add_executable(ui_node src/ui_node.cpp src/util.cpp)
 ament_target_dependencies(ui_node rclcpp geometry_msgs)
@@ -36,5 +45,7 @@ if(BUILD_TESTING)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
+# Export runtime support
+ament_export_dependencies(rosidl_default_runtime)
 
 ament_package()
