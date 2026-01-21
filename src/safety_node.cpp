@@ -16,6 +16,11 @@
 // for srv to change threshold in real-time
 #include "assignment2_rt/srv/set_threshold.hpp"
 
+// for srv to get average cmd in real-time (of last cmds)
+#include <deque>
+#include <utility>
+#include "assignment2_rt/srv/get_average_cmd.hpp"
+
 
 // placeholders for std::bind
 using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/srvs/timers
@@ -89,6 +94,12 @@ public:
             std::bind(&SafetyNode::handle_set_threshold, this, _1, _2)
         );
 
+        // srv : average cmd retriever 
+        srv_get_avg_ = this->create_service<assignment2_rt::srv::GetAverageCmd>(
+            "/get_avg_cmd_last5",
+            std::bind(&SafetyNode::handle_get_avg, this, _1, _2)
+        );
+
 
         
         // Timer callback: periodic control loop (20 Hz) to check safety and publish commands
@@ -112,6 +123,12 @@ private:
     {
         last_cmd_ = *msg;
         have_cmd_ = true;
+        
+        // store the last 5 cmds for average calculation (for the srv handling the rqst)
+        last5_cmds_.push_back({msg->linear.x, msg->angular.z});
+        if (last5_cmds_.size() > 5) {
+            last5_cmds_.pop_front();
+        }
     }
 
     void tick()
@@ -192,19 +209,49 @@ private:
             RCLCPP_INFO(this->get_logger(), "Threshold updated via service: %.3f", threshold_);
         }
 
+        void handle_get_avg(
+        const std::shared_ptr<assignment2_rt::srv::GetAverageCmd::Request> /*req*/,
+        std::shared_ptr<assignment2_rt::srv::GetAverageCmd::Response> res)
+        {
+            const size_t n = last5_cmds_.size();
+            res->count = static_cast<uint32_t>(n);
+
+            if (n == 0) {
+                res->avg_linear = 0.0f;
+                res->avg_angular = 0.0f;
+                return;
+            }
+
+            double sum_v = 0.0;
+            double sum_w = 0.0;
+
+            for (const auto &p : last5_cmds_) {
+                sum_v += p.first;
+                sum_w += p.second;
+            }
+
+            res->avg_linear = static_cast<float>(sum_v / static_cast<double>(n));
+            res->avg_angular = static_cast<float>(sum_w / static_cast<double>(n));
+        }
+
+
 
     // direction identifier
     std::string classify_direction(double angle_rad) const
     {
-    // "front" zone: +/- 20 degrees
-    const double front = 20.0 * M_PI / 180.0;
+        // "front" zone: +/- 20 degrees
+        const double front = 20.0 * M_PI / 180.0;
 
-    if (std::fabs(angle_rad) <= front) return "front";
-    if (angle_rad > 0.0) return "left";
-    return "right";
+        if (std::fabs(angle_rad) <= front) return "front";
+        if (angle_rad > 0.0) return "left";
+        return "right";
     }
+    
 
     // srv variables 
+    rclcpp::Service<assignment2_rt::srv::GetAverageCmd>::SharedPtr srv_get_avg_;
+    std::deque<std::pair<double,double>> last5_cmds_;   // (v, w)
+
     rclcpp::Service<assignment2_rt::srv::SetThreshold>::SharedPtr srv_set_threshold_;
 
     // publisher variables 
