@@ -30,11 +30,18 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 add_executable(ui_node src/ui_node.cpp src/util.cpp)
 ament_target_dependencies(ui_node rclcpp geometry_msgs)
 add_executable(safety_node src/safety_node.cpp)
-# ament_target_dependencies(safety_node rclcpp geometry_msgs turtlesim std_msgs)
 
 ament_target_dependencies(safety_node rclcpp geometry_msgs)
 ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs)
 ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs sensor_msgs)
+
+# rosidl_target_interfaces(safety_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
+# rosidl_target_interfaces() is being phased out in Jazzy.
+rosidl_get_typesupport_target(cpp_typesupport_target
+  ${PROJECT_NAME} "rosidl_typesupport_cpp")
+
+target_link_libraries(safety_node
+  "${cpp_typesupport_target}")
 
 
 install(TARGETS

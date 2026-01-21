@@ -10,6 +10,10 @@
 #include <string>
 #include "sensor_msgs/msg/laser_scan.hpp"
 
+// for custom msg building
+#include "assignment2_rt/msg/closest_obstacle.hpp"
+
+
 
 using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/timers
 
@@ -70,6 +74,11 @@ public:
         // cmd_vel publishers: publish the cmd_vel to turtlesim ( the only visible one to turtlesim)
         pub_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
        
+        pub_closest_ = this->create_publisher<assignment2_rt::msg::ClosestObstacle>(
+        "/closest_obstacle", 10
+        );
+
+        
         // Timer callback: periodic control loop (20 Hz) to check safety and publish commands
         // timer_ = this->create_wall_timer(
         //     std::chrono::milliseconds(50),   // a period of 0.02s, control loop: 20 Hz
@@ -108,7 +117,14 @@ private:
                         "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
                         min_range_, min_angle_,
                         classify_direction(min_angle_).c_str());
-        }
+                        
+            assignment2_rt::msg::ClosestObstacle msg;
+            msg.distance = std::isfinite(min_range_) ? static_cast<float>(min_range_)
+                                          : std::numeric_limits<float>::infinity();
+            msg.direction = classify_direction(min_angle_);
+            msg.threshold = static_cast<float>(threshold_);
+            pub_closest_->publish(msg);
+        }     
     }
 
     // odom callback
@@ -158,7 +174,9 @@ private:
     return "right";
     }
 
-
+    // publisher variables 
+    rclcpp::Publisher<assignment2_rt::msg::ClosestObstacle>::SharedPtr pub_closest_;
+    double threshold_{0.6};   // default for now (Step 4 will make it adjustable)
 
 
     // laser scan subscriber variables 
