@@ -35,13 +35,14 @@ ament_target_dependencies(safety_node rclcpp geometry_msgs)
 ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs)
 ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs sensor_msgs)
 
-# rosidl_target_interfaces(safety_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
+rosidl_target_interfaces(ui_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
+rosidl_target_interfaces(safety_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
 # rosidl_target_interfaces() is being phased out in Jazzy.
-rosidl_get_typesupport_target(cpp_typesupport_target
-  ${PROJECT_NAME} "rosidl_typesupport_cpp")
+# rosidl_get_typesupport_target(cpp_typesupport_target
+#   ${PROJECT_NAME} "rosidl_typesupport_cpp")
 
-target_link_libraries(safety_node
-  "${cpp_typesupport_target}")
+# target_link_libraries(safety_node
+#   "${cpp_typesupport_target}")
 
 
 install(TARGETS
