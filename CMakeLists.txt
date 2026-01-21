@@ -14,9 +14,11 @@ find_package(rosidl_default_generators REQUIRED)    # Find rosidl
 # find_package(<dependency> REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(nav_msgs REQUIRED)
 find_package(turtlesim REQUIRED)
 find_package(std_msgs REQUIRED) 
+
+find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 # Generate interfaces
 rosidl_generate_interfaces(${PROJECT_NAME}
@@ -32,6 +34,7 @@ add_executable(safety_node src/safety_node.cpp)
 
 ament_target_dependencies(safety_node rclcpp geometry_msgs)
 ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs)
+ament_target_dependencies(safety_node rclcpp geometry_msgs nav_msgs sensor_msgs)
 
 
 install(TARGETS

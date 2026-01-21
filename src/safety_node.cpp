@@ -5,6 +5,12 @@
 #include "std_msgs/msg/float32.hpp"       // msg to send the distance value   (used just for logging purpose)
 #include "nav_msgs/msg/odometry.hpp"
 
+// for laser scan
+#include <limits>
+#include <string>
+#include "sensor_msgs/msg/laser_scan.hpp"
+
+
 using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/timers
 
 //helpers
@@ -40,7 +46,12 @@ public:
             std::bind(&SafetyNode::odom_callback, this, _1)
         );
 
-        
+        // Laser scan subscriber: listen and store obstacle distances
+        sub_scan_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
+            "/scan", 10,
+            std::bind(&SafetyNode::scan_callback, this, _1)
+        );
+
 
         // UI command subscribers: listen and store user-desired commands from UiNode
         sub_ui_cmd_ = this->create_subscription<geometry_msgs::msg::Twist>(
@@ -72,8 +83,8 @@ public:
         RCLCPP_INFO(this->get_logger(), "SafetyNode (Step0) running: /ui_cmd_vel -> /cmd_vel");
 
     }
-private:
 
+private:
 
     // UI command callbacks 
     void ui_cmd_callback(const geometry_msgs::msg::Twist::SharedPtr msg)
@@ -84,17 +95,23 @@ private:
 
     void tick()
     {
-    if (!have_cmd_) return;
-    pub_cmd_->publish(last_cmd_);
+        if (!have_cmd_) return;
+        pub_cmd_->publish(last_cmd_);
 
-    if (have_odom_) {
-        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                    "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
-                    x_, y_, yaw_);
+        if (have_odom_) {
+            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                        "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
+                        x_, y_, yaw_);
+        }
+        if (have_scan_) {
+            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                        "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
+                        min_range_, min_angle_,
+                        classify_direction(min_angle_).c_str());
+        }
     }
 
-    }
-
+    // odom callback
     void odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
     {
         x_ = msg->pose.pose.position.x;
@@ -105,6 +122,50 @@ private:
 
         have_odom_ = true;
     }
+
+    // laser scan callback
+    void scan_callback(const sensor_msgs::msg::LaserScan::SharedPtr msg)
+    {
+    have_scan_ = true;
+
+    double best = std::numeric_limits<double>::infinity();
+    double best_angle = 0.0;
+
+    for (size_t i = 0; i < msg->ranges.size(); ++i) {
+        const float r = msg->ranges[i];
+
+        // Ignore invalid readings
+        if (!std::isfinite(r) || r <= 0.0f) continue;
+
+        if (r < best) {
+        best = r;
+        best_angle = msg->angle_min + static_cast<double>(i) * msg->angle_increment;
+        }
+    }
+
+    min_range_ = best;
+    min_angle_ = best_angle;
+    }
+
+    // direction identifier
+    std::string classify_direction(double angle_rad) const
+    {
+    // "front" zone: +/- 20 degrees
+    const double front = 20.0 * M_PI / 180.0;
+
+    if (std::fabs(angle_rad) <= front) return "front";
+    if (angle_rad > 0.0) return "left";
+    return "right";
+    }
+
+
+
+
+    // laser scan subscriber variables 
+    rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr sub_scan_;
+    double min_range_{std::numeric_limits<double>::infinity()};
+    double min_angle_{0.0};
+    bool have_scan_{false};
 
     // odom subscriber variables 
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_odom_;
