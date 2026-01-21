@@ -13,9 +13,14 @@
 // for custom msg building
 #include "assignment2_rt/msg/closest_obstacle.hpp"
 
+// for srv to change threshold in real-time
+#include "assignment2_rt/srv/set_threshold.hpp"
 
 
-using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/timers
+// placeholders for std::bind
+using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/srvs/timers
+using std::placeholders::_2;      // They mean “the 1st / 2nd ... argument passed to a certain function call.
+
 
 //helpers
 static double yaw_from_quat(double x, double y, double z, double w)
@@ -78,6 +83,13 @@ public:
         "/closest_obstacle", 10
         );
 
+        // srv : threshold adjuster 
+        srv_set_threshold_ = this->create_service<assignment2_rt::srv::SetThreshold>(
+            "/set_threshold",
+            std::bind(&SafetyNode::handle_set_threshold, this, _1, _2)
+        );
+
+
         
         // Timer callback: periodic control loop (20 Hz) to check safety and publish commands
         // timer_ = this->create_wall_timer(
@@ -117,7 +129,7 @@ private:
                         "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
                         min_range_, min_angle_,
                         classify_direction(min_angle_).c_str());
-                        
+
             assignment2_rt::msg::ClosestObstacle msg;
             msg.distance = std::isfinite(min_range_) ? static_cast<float>(min_range_)
                                           : std::numeric_limits<float>::infinity();
@@ -163,6 +175,24 @@ private:
     min_angle_ = best_angle;
     }
 
+    void handle_set_threshold(
+        const std::shared_ptr<assignment2_rt::srv::SetThreshold::Request> req,
+        std::shared_ptr<assignment2_rt::srv::SetThreshold::Response> res)
+        {
+            if (!std::isfinite(req->threshold) || req->threshold <= 0.0f) {
+                res->success = false;
+                res->message = "Threshold must be a finite positive value.";
+                return;
+            }
+
+            threshold_ = req->threshold;
+            res->success = true;
+            res->message = "Threshold updated to " + std::to_string(threshold_);
+
+            RCLCPP_INFO(this->get_logger(), "Threshold updated via service: %.3f", threshold_);
+        }
+
+
     // direction identifier
     std::string classify_direction(double angle_rad) const
     {
@@ -173,6 +203,9 @@ private:
     if (angle_rad > 0.0) return "left";
     return "right";
     }
+
+    // srv variables 
+    rclcpp::Service<assignment2_rt::srv::SetThreshold>::SharedPtr srv_set_threshold_;
 
     // publisher variables 
     rclcpp::Publisher<assignment2_rt::msg::ClosestObstacle>::SharedPtr pub_closest_;
@@ -189,6 +222,8 @@ private:
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_odom_;
     double x_{0.0}, y_{0.0}, yaw_{0.0};
     bool have_odom_{false};
+
+    
 
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_ui_cmd_;
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub_cmd_;
