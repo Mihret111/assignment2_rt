@@ -28,10 +28,6 @@ public:
         pub_ui_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>(
             "/ui_cmd_vel", 10);
 
-        RCLCPP_INFO(this->get_logger(),
-                    "UI Node started. Publishing user commands to /ui_cmd_vel for %.1f s each.",
-                    command_duration_);
-
         // Service clients
         client_set_thr_ = this->create_client<assignment2_rt::srv::SetThreshold>("/set_threshold");
         client_get_avg_ = this->create_client<assignment2_rt::srv::GetAverageCmd>("/get_avg_cmd_last5");
@@ -41,56 +37,43 @@ public:
     {
         while (rclcpp::ok())
         {
-            std::cout << "\n======================================\n";
-            std::cout << "      🤖 Gazebo Robot Sim - UI\n";
-            std::cout << "======================================\n";
-            std::cout << "Choose an action:\n";
-            std::cout << "  m  -> Move robot for 1s\n";
-            std::cout << "  t  -> Set safety threshold\n";
-            std::cout << "  a  -> Get average of last 5 user cmds\n";
-            std::cout << "  q  -> Quit\n";
-            std::cout << "--------------------------------------\n";
+            std::cout << "\n\t\t======================================\n";
+            std::cout << "\t\t      🤖 Gazebo Robot Sim - UI\n";
+            std::cout << "\t\t======================================\n";
+            std::cout << "\n\t\tChoose an action:\n";
+            std::cout << "\t\t  m  -> Move robot for 1s\n";
+            std::cout << "\t\t  t  -> Set safety threshold\n";
+            std::cout << "\t\t  a  -> Get average of last 5 user cmds\n";
+            std::cout << "\t\t  q  -> Quit\n";
+            std::cout << "\t\t--------------------------------------\n";
             std::cout << "Your choice: ";
 
             std::string choice;
             std::cin >> choice;
 
             if (!std::cin.good()) {
-            std::cout << "\n\t\tInput error. Exiting.\n";
-            break;
+                std::cout << "\n\t\tInput error. Exiting.\n";
+                break;
             }
 
             if (choice == "q" || choice == "Q") {
-            std::cout << "\n\t\tQuitting...\n";
-            break;
+                std::cout << "\n\t\tQuitting...\n";
+                break;
             }
 
             if (choice == "m" || choice == "M") {
-
-            double v = InquirelinearVelocity();
-            if (!rclcpp::ok()) break;
-            if (std::isnan(v)) continue;   // back to main menu
-
-            double w = InquireangularVelocity();
-            if (!rclcpp::ok()) break;
-            if (std::isnan(w)) continue;   // back to main menu
-
-            // RCLCPP_INFO(this->get_logger(),
-            //             "UI: motion command v=%.2f w=%.2f for %.1f s",
-            //             v, w, command_duration_);
-
-            send_vel_cmd(v, w, command_duration_);
-            continue;
+                motion_mode_loop();
+                continue;
             }
 
             if (choice == "t" || choice == "T") {
-            handle_set_threshold_ui();
-            continue;
+                handle_set_threshold_ui();
+                continue;
             }
 
             if (choice == "a" || choice == "A") {
-            handle_get_avg_ui();
-            continue;
+                handle_get_avg_ui();
+                continue;
             }
 
             std::cout << "\n\t\tUnknown choice. Try again.\n";
@@ -101,16 +84,9 @@ private:
     double InquirelinearVelocity()
     {
         while (rclcpp::ok()) {
-            std::string s;
-            std::cout << "\n======================================\n";
-            std::cout << "        🚀 Linear Velocity Input\n";
-            std::cout << "======================================\n";
-            std::cout << "Enter linear velocity v (m/s)\n";
-            std::cout << "  ➤ Positive = forward\n";
-            std::cout << "  ➤ Negative = backward\n";
-            std::cout << "  ➤ Enter 'b' to return to main menu\n";
-            std::cout << "  ➤ Enter 'q' to quit\n";
-            std::cout << "Linear velocity: ";
+            std::string s;            
+            std::cout << "\n ➤ Positive = forward, Negative = backward\n";
+            std::cout << " 🚀Enter linear velocity (m/s): ";
             std::cin >> s;
 
             if (!std::cin.good()) {
@@ -144,15 +120,8 @@ private:
     {
         while (rclcpp::ok()) {
             std::string s;
-            std::cout << "\n======================================\n";
-            std::cout << "        🔁 Angular Velocity Input\n";
-            std::cout << "======================================\n";
-            std::cout << "Enter angular velocity w (rad/s)\n";
-            std::cout << "  ➤ Positive = left\n";
-            std::cout << "  ➤ Negative = right\n";
-            std::cout << "  ➤ Enter 'b' to return to main menu\n";
-            std::cout << "  ➤ Enter 'q' to quit\n";
-            std::cout << "Angular velocity: ";
+            std::cout << "\n ➤ Positive = CCW, Negative = CW\n";
+            std::cout << " 🔁Enter angular velocity (rad/s): ";
             std::cin >> s;
 
             if (!std::cin.good()) {
@@ -174,7 +143,7 @@ private:
 
 
             if (!isNumber(s)) {
-                std::cout << "\n\t\tInvalid input. Try again.\n";
+                std::cout << "\nInvalid input. Try again.\n";
                 continue;
             }
 
@@ -182,6 +151,33 @@ private:
         }
         return 0.0;
     }
+
+    void motion_mode_loop()
+    {
+        while (rclcpp::ok()) {
+            std::cout << "\n\t\t======================================\n";
+            std::cout << "\t\t          🕹️  MOTION MODE\n";
+            std::cout << "\t\t======================================\n";
+            std::cout << "\n\t\tEnter linear and angular velocity. (Executed for " << command_duration_ << " s)\n";
+            std::cout << "\t\tType 'b' to go back to main menu, or 'q' to quit.\n";
+            std::cout << "\t\t--------------------------------------\n";
+            
+            double v = InquirelinearVelocity();
+            if (!rclcpp::ok()) return;
+            if (std::isnan(v)) return;   // 'b' pressed
+
+            double w = InquireangularVelocity();
+            if (!rclcpp::ok()) return;
+            if (std::isnan(w)) return;   // 'b' pressed
+
+            // RCLCPP_INFO(this->get_logger(),
+            //             "UI: motion command v=%.2f w=%.2f for %.1f s",
+            //             v, w, command_duration_);
+
+            send_vel_cmd(v, w, command_duration_);
+        }
+    }
+
 
     void send_vel_cmd(double linear_vel, double angular_vel, double duration_seconds)
     {
@@ -207,13 +203,15 @@ private:
         cmd_msg.angular.z = 0.0;
         pub_ui_cmd_->publish(cmd_msg);
 
-        RCLCPP_INFO(this->get_logger(), "Command finished. Publishing to /ui_cmd_vel stoped.");
+        // RCLCPP_INFO(this->get_logger(), "Command executed.");
+        std::cout << "\nCommand Executed!";
+        
     }
 
     // Service callbacks
     void handle_set_threshold_ui()
     {
-        std::cout << "\nEnter new threshold (meters, > 0). Example: 0.8\n> ";
+        std::cout << "\nEnter new threshold (meters, > 0).\n> ";
         std::string s;
         std::cin >> s;
 
@@ -233,7 +231,7 @@ private:
         }
 
         if (!client_set_thr_->wait_for_service(std::chrono::seconds(2))) {
-            std::cout << "Service /set_threshold not available. Is safety node running?\n";
+            std::cout << "Service /set_threshold not available. check if SafetyNode is running.\n";
             return;
         }
 
