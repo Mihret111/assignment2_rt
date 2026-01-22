@@ -73,14 +73,6 @@ public:
             std::bind(&SafetyNode::ui_cmd_callback, this, _1)
         );
 
-        //publishers
-
-        // distance publisher: publish the distance between turtles to be used for monitoring 
-        // pub_distance_ = this->create_publisher<std_msgs::msg::Float32>(
-        //     "/turtles_distance",
-        //     10
-        // );
-
         // cmd_vel publishers: publish the cmd_vel to turtlesim ( the only visible one to turtlesim)
         pub_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
        
@@ -103,14 +95,10 @@ public:
 
         
         // Timer callback: periodic control loop (20 Hz) to check safety and publish commands
-        // timer_ = this->create_wall_timer(
-        //     std::chrono::milliseconds(50),   // a period of 0.02s, control loop: 20 Hz
-        //     std::bind(&SafetyNode::ensure_safety, this)
-        // );
         timer_ = this->create_wall_timer(
             std::chrono::milliseconds(50),
             std::bind(&SafetyNode::tick, this)
-        );
+        );       // timer callback every 50 ms.
 
         RCLCPP_INFO(this->get_logger(), "SafetyNode (Step0) running: /ui_cmd_vel -> /cmd_vel");
 
@@ -133,14 +121,94 @@ private:
 
     void tick()
     {
-        if (!have_cmd_) return;
-        pub_cmd_->publish(last_cmd_);
+        // Must have both scan + odom to make safety decisions
+        if (!have_scan_ || !have_odom_) return;
 
-        if (have_odom_) {
-            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                        "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
-                        x_, y_, yaw_);
+        // log odometry and scan data
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+            "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
+            x_, y_, yaw_);
+
+        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                    "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
+                    min_range_, min_angle_,
+                    classify_direction(min_angle_).c_str());
+
+        // prep the custom msg
+        assignment2_rt::msg::ClosestObstacle msg;
+        msg.distance = std::isfinite(min_range_) ? static_cast<float>(min_range_)
+                                : std::numeric_limits<float>::infinity();
+        msg.direction = classify_direction(min_angle_);
+        msg.threshold = static_cast<float>(threshold_);
+        pub_closest_->publish(msg);
+
+        // safety analysis
+        const bool unsafe = std::isfinite(min_range_) && (min_range_ < threshold_);
+
+        // Define two operating states 
+        // Normal state
+        if (state_ == State::NORMAL) {
+
+            // forward user cmd to /cmd_vel
+            // if safe (min_range >= threshold) → update last_safe_pose
+            // if unsafe (min_range < threshold) → switch to ROLLBACK
+
+            if (!unsafe) {
+                // Update safe pose only when safe
+                safe_x_ = x_;
+                safe_y_ = y_;
+                safe_yaw_ = yaw_;
+                safe_pose_valid_ = true;
+
+                // forward user command
+                pub_cmd_->publish(last_cmd_);
+                return;
+            }
+
+            // unsafe condition in NORMAL
+            geometry_msgs::msg::Twist stop;
+
+            if (safe_pose_valid_) {
+                state_ = State::ROLLBACK;
+                rollback_reached_ = false;
+
+                RCLCPP_WARN(this->get_logger(),
+                            "Unsafe: min_range=%.2f < threshold=%.2f. Entering ROLLBACK.",
+                            min_range_, threshold_);
+            }
+
+            pub_cmd_->publish(stop);
+            return;
         }
+
+        // ROLLBACK state :
+        if (state_ == State::ROLLBACK) {
+            // publish rollback velocity that drives robot toward last_safe_pose
+            // once reached → stop and go back to NORMAL
+            
+            auto cmd = compute_rollback_cmd();
+
+            if (rollback_reached_) {
+                geometry_msgs::msg::Twist stop;
+                pub_cmd_->publish(stop);
+                state_ = State::NORMAL;
+
+                RCLCPP_INFO(this->get_logger(), "Rollback complete. Returning to NORMAL.");
+                rollback_reached_ = false;
+                return;
+            }
+
+            pub_cmd_->publish(cmd);
+            return;
+        }
+        // -----------------------
+        // pub_cmd_->publish(last_cmd_);
+
+        // if (have_odom_) {
+        //     RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+        //                 "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
+        //                 x_, y_, yaw_);
+        // }
         if (have_scan_) {
             RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
                         "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
@@ -246,7 +314,65 @@ private:
         if (angle_rad > 0.0) return "left";
         return "right";
     }
+
+    // clamp helper -1
+    static double clamp(double v, double lo, double hi)
+    {
+        return std::max(lo, std::min(v, hi));
+    }
+    // clamp helper -2
+    static double wrap_to_pi(double a)
+    {
+        while (a > M_PI) a -= 2.0 * M_PI;
+        while (a < -M_PI) a += 2.0 * M_PI;
+        return a;
+    }
+
+    geometry_msgs::msg::Twist compute_rollback_cmd()
+    {
+        geometry_msgs::msg::Twist cmd;
+
+        const double ex = safe_x_ - x_;
+        const double ey = safe_y_ - y_;
+        const double dist = std::sqrt(ex * ex + ey * ey);
+
+        if (dist < dist_tol_) {
+            rollback_reached_ = true;
+            return cmd; // zeros
+        }
+
+        const double goal_yaw = std::atan2(ey, ex);
+        const double e_yaw = wrap_to_pi(goal_yaw - yaw_);
+
+        // Rotate-first controller
+        if (std::fabs(e_yaw) > yaw_tol_) {
+            cmd.linear.x = 0.0;
+            cmd.angular.z = clamp(kw_ * e_yaw, -w_max_, w_max_);
+            return cmd;
+        }
+
+        // Then drive forward to safe pose
+        cmd.linear.x = clamp(kv_ * dist, 0.0, v_max_);
+        cmd.angular.z = 0.0;
+        return cmd;
+    }
+
     
+    // state + last safe pose variables
+    enum class State { NORMAL, ROLLBACK };
+    State state_{State::NORMAL};
+
+    double safe_x_{0.0}, safe_y_{0.0}, safe_yaw_{0.0};
+    bool safe_pose_valid_{false};
+    bool rollback_reached_{false};
+
+    // rollback tuning (defaults)
+    double kv_{0.8};          // how aggressively we drive back
+    double kw_{1.8};          // how aggressively we rotate
+    double v_max_{0.4};       // cap linear speed during rollback
+    double w_max_{1.2};       // cap angular speed during rollback
+    double dist_tol_{0.10};   // position tolerance to consider "returned"
+    double yaw_tol_{0.25};    // rad tolerance for rotate-first
 
     // srv variables 
     rclcpp::Service<assignment2_rt::srv::GetAverageCmd>::SharedPtr srv_get_avg_;
