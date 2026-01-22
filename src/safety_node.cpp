@@ -100,8 +100,10 @@ public:
             std::bind(&SafetyNode::tick, this)
         );       // timer callback every 50 ms.
 
-        RCLCPP_INFO(this->get_logger(), "SafetyNode (Step0) running: /ui_cmd_vel -> /cmd_vel");
-
+        // RCLCPP_INFO(this->get_logger(), "SafetyNode running: /ui_cmd_vel -> /cmd_vel");
+        RCLCPP_INFO(this->get_logger(), "SafetyNode running(threshold = %.3f):Robot Starting pose: x=%.2f y=%.2f yaw=%.2f",
+            threshold_, x_, y_, yaw_);
+            
     }
 
 private:
@@ -111,7 +113,9 @@ private:
     {
         last_cmd_ = *msg;
         have_cmd_ = true;
-        
+
+        new_cmd_received_ = true;   // for event-based safety logs
+
         // store the last 5 cmds for average calculation (for the srv handling the rqst)
         last5_cmds_.push_back({msg->linear.x, msg->angular.z});
         if (last5_cmds_.size() > 5) {
@@ -121,18 +125,19 @@ private:
 
     void tick()
     {
+        if (new_cmd_received_) {
+            // allow logging again for the next analyzed command
+            unsafe_logged_ = false;
+            new_cmd_received_ = false;
+        }
         // Must have both scan + odom to make safety decisions
         if (!have_scan_ || !have_odom_) return;
 
-        // log odometry and scan data
-        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-            "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
-            x_, y_, yaw_);
+        // log odometry data --- if necessary
+        // RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+        //     "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
+        //     x_, y_, yaw_);
 
-        RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                    "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
-                    min_range_, min_angle_,
-                    classify_direction(min_angle_).c_str());
 
         // prep the custom msg
         assignment2_rt::msg::ClosestObstacle msg;
@@ -162,6 +167,8 @@ private:
 
                 // forward user command
                 pub_cmd_->publish(last_cmd_);
+                unsafe_logged_ = false;  // next unsafe event can log
+                rollback_complete_logged_ = false;   // for event-based logging
                 return;
             }
 
@@ -172,9 +179,20 @@ private:
                 state_ = State::ROLLBACK;
                 rollback_reached_ = false;
 
-                RCLCPP_WARN(this->get_logger(),
-                            "Unsafe: min_range=%.2f < threshold=%.2f. Entering ROLLBACK.",
-                            min_range_, threshold_);
+                if (!unsafe_logged_) {
+
+                    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                    "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
+                    min_range_, min_angle_,
+                    classify_direction(min_angle_).c_str());
+
+                    RCLCPP_WARN(this->get_logger(),
+                                "UNSAFE: min_range=%.2f < threshold=%.2f. Entering ROLLBACK.",
+                                min_range_, threshold_);
+
+
+                    unsafe_logged_ = true;
+                }
             }
 
             pub_cmd_->publish(stop);
@@ -188,40 +206,31 @@ private:
             
             auto cmd = compute_rollback_cmd();
 
-            if (rollback_reached_) {
-                geometry_msgs::msg::Twist stop;
-                pub_cmd_->publish(stop);
-                state_ = State::NORMAL;
+        // log guarded with the latch variable
+        if (rollback_reached_) {
+            geometry_msgs::msg::Twist stop;
+            pub_cmd_->publish(stop);
+            state_ = State::NORMAL;
+
+            if (!rollback_complete_logged_) {
+
+                RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                    "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
+                    min_range_, min_angle_,
+                    classify_direction(min_angle_).c_str());
 
                 RCLCPP_INFO(this->get_logger(), "Rollback complete. Returning to NORMAL.");
-                rollback_reached_ = false;
-                return;
+
+                rollback_complete_logged_ = true;   // for event-based logging
             }
+
+            rollback_reached_ = false;
+            return;
+        }
 
             pub_cmd_->publish(cmd);
             return;
-        }
-        // -----------------------
-        // pub_cmd_->publish(last_cmd_);
-
-        // if (have_odom_) {
-        //     RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-        //                 "ODOM pose: x=%.2f y=%.2f yaw=%.2f",
-        //                 x_, y_, yaw_);
-        // }
-        if (have_scan_) {
-            RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
-                        "SCAN: min_range=%.2f m at angle=%.2f rad (%s)",
-                        min_range_, min_angle_,
-                        classify_direction(min_angle_).c_str());
-
-            assignment2_rt::msg::ClosestObstacle msg;
-            msg.distance = std::isfinite(min_range_) ? static_cast<float>(min_range_)
-                                          : std::numeric_limits<float>::infinity();
-            msg.direction = classify_direction(min_angle_);
-            msg.threshold = static_cast<float>(threshold_);
-            pub_closest_->publish(msg);
-        }     
+        }   
     }
 
     // odom callback
@@ -356,6 +365,11 @@ private:
         cmd.angular.z = 0.0;
         return cmd;
     }
+
+    //for event based logging (to prevent flooding the terminal)
+    bool unsafe_logged_{false};
+    bool new_cmd_received_{false};
+    bool rollback_complete_logged_{false};
 
     
     // state + last safe pose variables

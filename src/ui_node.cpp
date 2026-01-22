@@ -22,7 +22,8 @@ class UiNode : public rclcpp::Node
 public:
     UiNode()
     : rclcpp::Node("ui_node"),
-      command_duration_(1.0)
+    //   command_duration_(1.0)
+    command_duration_(5.0)
     {
         // Single robot in Gazebo: publish user intention here
         pub_ui_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>(
