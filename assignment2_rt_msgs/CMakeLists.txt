@@ -17,6 +17,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ClosestObstacle.msg"
   "srv/SetThreshold.srv"
   "srv/GetAverageCmd.srv"
+  "srv/SetTargetPoint.srv"
 )
 
 if(BUILD_TESTING)

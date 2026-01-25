@@ -21,6 +21,9 @@
 #include <utility>
 #include "assignment2_rt_msgs/srv/get_average_cmd.hpp"
 
+// for srv to set target point
+#include "assignment2_rt_msgs/srv/set_target_point.hpp"
+
 
 // placeholders for std::bind
 using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/srvs/timers
@@ -74,6 +77,12 @@ public:
         "/closest_obstacle", 10
         );
 
+        // distance to target publisher: publish the distance to target
+        pub_dist_to_target_ = this->create_publisher<std_msgs::msg::Float32>(
+            "/distance_to_target", 10
+        );
+
+
         // srv : threshold adjuster 
         srv_set_threshold_ = this->create_service<assignment2_rt_msgs::srv::SetThreshold>(
             "/set_threshold",
@@ -87,6 +96,11 @@ public:
         );
 
 
+        // srv : target point setter 
+        srv_set_target_ = this->create_service<assignment2_rt_msgs::srv::SetTargetPoint>(
+            "/set_target_point",
+            std::bind(&SafetyNode::handle_set_target, this, _1, _2)
+        );
         
         // Timer callback: periodic control loop (20 Hz) to check safety and publish commands
         timer_ = this->create_wall_timer(
@@ -168,6 +182,16 @@ private:
                 
                 unsafe_logged_ = false;  // next unsafe event can log
                 rollback_complete_logged_ = false;   // for event-based logging
+
+                // publish distance to target
+                double dx = x_ - target_x_;
+                double dy = y_ - target_y_;
+                double d  = std::sqrt(dx*dx + dy*dy);
+
+                std_msgs::msg::Float32 msg;
+                msg.data = static_cast<float>(d);
+                pub_dist_to_target_->publish(msg);
+
                 return;
             }
 
@@ -323,6 +347,21 @@ private:
         res->avg_angular = static_cast<float>(sum_w / static_cast<double>(n));
     }
 
+    void handle_set_target(
+        const std::shared_ptr<assignment2_rt_msgs::srv::SetTargetPoint::Request> req,
+        std::shared_ptr<assignment2_rt_msgs::srv::SetTargetPoint::Response> res)
+        {
+        target_x_ = req->x;
+        target_y_ = req->y;
+
+        res->success = true;
+        res->message = "Target updated";
+
+        RCLCPP_INFO(this->get_logger(), "Target point updated to (%.2f, %.2f)",
+                    target_x_, target_y_);
+    }
+
+
 
 
     // direction identifier
@@ -440,6 +479,8 @@ private:
 
     rclcpp::Service<assignment2_rt_msgs::srv::SetThreshold>::SharedPtr srv_set_threshold_;
 
+    rclcpp::Service<assignment2_rt_msgs::srv::SetTargetPoint>::SharedPtr srv_set_target_;
+    
     // publisher variables 
     rclcpp::Publisher<assignment2_rt_msgs::msg::ClosestObstacle>::SharedPtr pub_closest_;
     double threshold_{0.6};   // default for now (Step 4 will make it adjustable)
@@ -457,6 +498,13 @@ private:
     bool have_odom_{false};
 
     
+    // Target point (default pt)
+    double target_x_{10.0};
+    double target_y_{10.0};
+
+    // Publisher for distance to target
+    rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr pub_dist_to_target_;
+
 
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_ui_cmd_;
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr pub_cmd_;
