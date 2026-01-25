@@ -139,6 +139,7 @@ private:
                                 : std::numeric_limits<float>::infinity();
         msg.direction = classify_direction(min_angle_);
         msg.threshold = static_cast<float>(threshold_);
+        // publish the custom msg about  closest obstacle
         pub_closest_->publish(msg);
 
         // safety analysis

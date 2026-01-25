@@ -195,7 +195,7 @@ private:
 
             pub_ui_cmd_->publish(cmd_msg);
 
-            // 10 Hz publish rate (0.1s). Your old code used 200ms = 5Hz.
+            // 10 Hz publish rate (0.1s)
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
 
