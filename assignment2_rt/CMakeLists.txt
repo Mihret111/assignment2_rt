@@ -21,6 +21,8 @@ find_package(std_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 
+include_directories(include)
+
 
 add_executable(ui_node src/ui_node.cpp src/util.cpp)
 ament_target_dependencies(ui_node rclcpp geometry_msgs assignment2_rt_msgs)
@@ -45,6 +47,13 @@ install(TARGETS
   ui_node
   safety_node
   DESTINATION lib/${PROJECT_NAME})
+
+install(DIRECTORY
+  launch
+  DESTINATION share/${PROJECT_NAME}
+)
+
+
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

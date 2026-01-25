@@ -22,8 +22,8 @@ class UiNode : public rclcpp::Node
 public:
     UiNode()
     : rclcpp::Node("ui_node"),
-    //   command_duration_(1.0)
-    command_duration_(5.0)
+    command_duration_(1.0)
+    // command_duration_(5.0)
     {
         // Single robot in Gazebo: publish user intention here
         pub_ui_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>(
@@ -42,7 +42,7 @@ public:
             std::cout << "\t\t      🤖 Gazebo Robot Sim - UI\n";
             std::cout << "\t\t======================================\n";
             std::cout << "\n\t\tChoose an action:\n";
-            std::cout << "\t\t  m  -> Move robot for 1s\n";
+            std::cout << "\t\t  m  -> Move robot for " << command_duration_ << "s\n";
             std::cout << "\t\t  t  -> Set safety threshold\n";
             std::cout << "\t\t  a  -> Get average of last 5 user cmds\n";
             std::cout << "\t\t  q  -> Quit\n";

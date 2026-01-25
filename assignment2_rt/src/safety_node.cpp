@@ -44,17 +44,10 @@ public:
     : rclcpp::Node("safety_node"),  // Node name: safety node
     have_cmd_(false)              // true, if user cmd(from UI_node) becomes available
 
-    // // TODO: make these params user-configurable later
-    // dist_threshold_(1.5),           // minimum allowed distance between turtles
-    // border_threshold(0.1),          // minimum allowed distance to boundary
-
-    // // definition of the safe exploration area
-    // wall_min_(1.0),                 // inner boundary in turtlesim world
-    // wall_max_(10.0)                 // outer boundary in turtlesim world
     {
         // subscribers
 
-        // Pose subscribers: listen and store the turtles' positions
+        // Pose subscribers: listen and store the robot's positions
         sub_odom_ = this->create_subscription<nav_msgs::msg::Odometry>(
             "/odom", 10,
             std::bind(&SafetyNode::odom_callback, this, _1)
@@ -73,9 +66,10 @@ public:
             std::bind(&SafetyNode::ui_cmd_callback, this, _1)
         );
 
-        // cmd_vel publishers: publish the cmd_vel to turtlesim ( the only visible one to turtlesim)
+        // cmd_vel publisher: publish the cmd_vel
         pub_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
        
+        // closest obstacle publisher: publish the closest obstacle
         pub_closest_ = this->create_publisher<assignment2_rt_msgs::msg::ClosestObstacle>(
         "/closest_obstacle", 10
         );
