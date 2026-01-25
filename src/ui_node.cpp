@@ -10,8 +10,8 @@
 #include "util.h"
 
 // Service messages , clients for ui-node
-#include "assignment2_rt/srv/set_threshold.hpp"
-#include "assignment2_rt/srv/get_average_cmd.hpp"
+#include "assignment2_rt_msgs/srv/set_threshold.hpp"
+#include "assignment2_rt_msgs/srv/get_average_cmd.hpp"
 
 // return value used to signal "go back to main menu"
 constexpr double BACK_TO_MENU = std::numeric_limits<double>::quiet_NaN();
@@ -30,8 +30,8 @@ public:
             "/ui_cmd_vel", 10);
 
         // Service clients
-        client_set_thr_ = this->create_client<assignment2_rt::srv::SetThreshold>("/set_threshold");
-        client_get_avg_ = this->create_client<assignment2_rt::srv::GetAverageCmd>("/get_avg_cmd_last5");
+        client_set_thr_ = this->create_client<assignment2_rt_msgs::srv::SetThreshold>("/set_threshold");
+        client_get_avg_ = this->create_client<assignment2_rt_msgs::srv::GetAverageCmd>("/get_avg_cmd_last5");
     }
 
     void run()
@@ -225,7 +225,7 @@ private:
             return;
         }
 
-        double thr = std::stod(s);
+        double thr = std::stod(s);       // converting the user's text input into a number ( std::stod= string to double)
         if (thr <= 0.0) {
             std::cout << "Threshold must be > 0.\n";
             return;
@@ -236,18 +236,19 @@ private:
             return;
         }
 
-        auto req = std::make_shared<assignment2_rt::srv::SetThreshold::Request>();
+        auto req = std::make_shared<assignment2_rt_msgs::srv::SetThreshold::Request>();
         req->threshold = static_cast<float>(thr);
 
         auto future = client_set_thr_->async_send_request(req);
 
-        // Wait briefly for response (simple, fine for UI)
+        // Wait briefly for response 
         if (rclcpp::spin_until_future_complete(shared_from_this(), future, std::chrono::seconds(2))
             != rclcpp::FutureReturnCode::SUCCESS) {
             std::cout << "Service call failed or timed out.\n";
             return;
         }
 
+        // ***********Get response
         auto res = future.get();
         std::cout << "Response: success=" << (res->success ? "true" : "false")
                     << " | message=" << res->message << "\n";
@@ -260,7 +261,7 @@ private:
             return;
         }
 
-        auto req = std::make_shared<assignment2_rt::srv::GetAverageCmd::Request>();
+        auto req = std::make_shared<assignment2_rt_msgs::srv::GetAverageCmd::Request>();
         auto future = client_get_avg_->async_send_request(req);
 
         if (rclcpp::spin_until_future_complete(shared_from_this(), future, std::chrono::seconds(2))
@@ -283,8 +284,8 @@ private:
     double command_duration_;
 
     // Service clients
-    rclcpp::Client<assignment2_rt::srv::SetThreshold>::SharedPtr client_set_thr_;
-    rclcpp::Client<assignment2_rt::srv::GetAverageCmd>::SharedPtr client_get_avg_;
+    rclcpp::Client<assignment2_rt_msgs::srv::SetThreshold>::SharedPtr client_set_thr_;
+    rclcpp::Client<assignment2_rt_msgs::srv::GetAverageCmd>::SharedPtr client_get_avg_;
 };
 
 int main(int argc, char * argv[])

@@ -11,20 +11,20 @@
 #include "sensor_msgs/msg/laser_scan.hpp"
 
 // for custom msg building
-#include "assignment2_rt/msg/closest_obstacle.hpp"
+#include "assignment2_rt_msgs/msg/closest_obstacle.hpp"
 
 // for srv to change threshold in real-time
-#include "assignment2_rt/srv/set_threshold.hpp"
+#include "assignment2_rt_msgs/srv/set_threshold.hpp"
 
 // for srv to get average cmd in real-time (of last cmds)
 #include <deque>
 #include <utility>
-#include "assignment2_rt/srv/get_average_cmd.hpp"
+#include "assignment2_rt_msgs/srv/get_average_cmd.hpp"
 
 
 // placeholders for std::bind
 using std::placeholders::_1;              // Needed for std::bind to connect callbacks to subscribers/srvs/timers
-using std::placeholders::_2;      // They mean “the 1st / 2nd ... argument passed to a certain function call.
+using std::placeholders::_2;      // These mean “the 1st / 2nd ... argument passed to a certain function call.
 
 
 //helpers
@@ -76,18 +76,18 @@ public:
         // cmd_vel publishers: publish the cmd_vel to turtlesim ( the only visible one to turtlesim)
         pub_cmd_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
        
-        pub_closest_ = this->create_publisher<assignment2_rt::msg::ClosestObstacle>(
+        pub_closest_ = this->create_publisher<assignment2_rt_msgs::msg::ClosestObstacle>(
         "/closest_obstacle", 10
         );
 
         // srv : threshold adjuster 
-        srv_set_threshold_ = this->create_service<assignment2_rt::srv::SetThreshold>(
+        srv_set_threshold_ = this->create_service<assignment2_rt_msgs::srv::SetThreshold>(
             "/set_threshold",
             std::bind(&SafetyNode::handle_set_threshold, this, _1, _2)
         );
 
         // srv : average cmd retriever 
-        srv_get_avg_ = this->create_service<assignment2_rt::srv::GetAverageCmd>(
+        srv_get_avg_ = this->create_service<assignment2_rt_msgs::srv::GetAverageCmd>(
             "/get_avg_cmd_last5",
             std::bind(&SafetyNode::handle_get_avg, this, _1, _2)
         );
@@ -140,7 +140,7 @@ private:
 
 
         // prep the custom msg
-        assignment2_rt::msg::ClosestObstacle msg;
+        assignment2_rt_msgs::msg::ClosestObstacle msg;
         msg.distance = std::isfinite(min_range_) ? static_cast<float>(min_range_)
                                 : std::numeric_limits<float>::infinity();
         msg.direction = classify_direction(min_angle_);
@@ -150,13 +150,16 @@ private:
         // safety analysis
         const bool unsafe = std::isfinite(min_range_) && (min_range_ < threshold_);
 
-        // Define two operating states 
+        // Define two operating states :ormal and Rollback
         // Normal state
         if (state_ == State::NORMAL) {
 
             // forward user cmd to /cmd_vel
-            // if safe (min_range >= threshold) → update last_safe_pose
-            // if unsafe (min_range < threshold) → switch to ROLLBACK
+            // if safe (min_range >= threshold): forward cmd + update last_safe_pose
+            // if unsafe (min_range < threshold):
+                // unsafe but escape cmd → allow cmd
+                // unsafe and not escape → stop/rollback
+            const bool escape_allowed = unsafe && is_escape_command(last_cmd_);
 
             if (!unsafe) {
                 // Update safe pose only when safe
@@ -167,6 +170,7 @@ private:
 
                 // forward user command
                 pub_cmd_->publish(last_cmd_);
+                
                 unsafe_logged_ = false;  // next unsafe event can log
                 rollback_complete_logged_ = false;   // for event-based logging
                 return;
@@ -174,6 +178,17 @@ private:
 
             // unsafe condition in NORMAL
             geometry_msgs::msg::Twist stop;
+
+            if (escape_allowed) {
+                // IMPORTANT: do NOT update safe pose while unsafe
+                pub_cmd_->publish(last_cmd_);
+
+                // Optional: log once per event or throttled
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                       "UNSAFE (d=%.2f<thr=%.2f) but ESCAPE command allowed (%s).",
+                       min_range_, threshold_, classify_direction(min_angle_).c_str());
+                return;
+            }
 
             if (safe_pose_valid_) {
                 state_ = State::ROLLBACK;
@@ -193,6 +208,8 @@ private:
 
                     unsafe_logged_ = true;
                 }
+                // reset any rollback log latches if you use them
+                // rollback_complete_logged_ = false;
             }
 
             pub_cmd_->publish(stop);
@@ -270,46 +287,46 @@ private:
     }
 
     void handle_set_threshold(
-        const std::shared_ptr<assignment2_rt::srv::SetThreshold::Request> req,
-        std::shared_ptr<assignment2_rt::srv::SetThreshold::Response> res)
-        {
-            if (!std::isfinite(req->threshold) || req->threshold <= 0.0f) {
-                res->success = false;
-                res->message = "Threshold must be a finite positive value.";
-                return;
-            }
-
-            threshold_ = req->threshold;
-            res->success = true;
-            res->message = "Threshold updated to " + std::to_string(threshold_);
-
-            RCLCPP_INFO(this->get_logger(), "Threshold updated via service: %.3f", threshold_);
+        const std::shared_ptr<assignment2_rt_msgs::srv::SetThreshold::Request> req,
+        std::shared_ptr<assignment2_rt_msgs::srv::SetThreshold::Response> res)
+    {
+        if (!std::isfinite(req->threshold) || req->threshold <= 0.0f) {
+            res->success = false;
+            res->message = "Threshold must be a finite positive value.";
+            return;
         }
 
-        void handle_get_avg(
-        const std::shared_ptr<assignment2_rt::srv::GetAverageCmd::Request> /*req*/,
-        std::shared_ptr<assignment2_rt::srv::GetAverageCmd::Response> res)
-        {
-            const size_t n = last5_cmds_.size();
-            res->count = static_cast<uint32_t>(n);
+        threshold_ = req->threshold;
+        res->success = true;
+        res->message = "Threshold updated to " + std::to_string(threshold_);
 
-            if (n == 0) {
-                res->avg_linear = 0.0f;
-                res->avg_angular = 0.0f;
-                return;
-            }
+        RCLCPP_INFO(this->get_logger(), "Threshold updated via service: %.3f", threshold_);
+    }
 
-            double sum_v = 0.0;
-            double sum_w = 0.0;
+    void handle_get_avg(
+    const std::shared_ptr<assignment2_rt_msgs::srv::GetAverageCmd::Request> /*req*/,
+    std::shared_ptr<assignment2_rt_msgs::srv::GetAverageCmd::Response> res)
+    {
+        const size_t n = last5_cmds_.size();
+        res->count = static_cast<uint32_t>(n);
 
-            for (const auto &p : last5_cmds_) {
-                sum_v += p.first;
-                sum_w += p.second;
-            }
-
-            res->avg_linear = static_cast<float>(sum_v / static_cast<double>(n));
-            res->avg_angular = static_cast<float>(sum_w / static_cast<double>(n));
+        if (n == 0) {
+            res->avg_linear = 0.0f;
+            res->avg_angular = 0.0f;
+            return;
         }
+
+        double sum_v = 0.0;
+        double sum_w = 0.0;
+
+        for (const auto &p : last5_cmds_) {
+            sum_v += p.first;
+            sum_w += p.second;
+        }
+
+        res->avg_linear = static_cast<float>(sum_v / static_cast<double>(n));
+        res->avg_angular = static_cast<float>(sum_w / static_cast<double>(n));
+    }
 
 
 
@@ -366,6 +383,40 @@ private:
         return cmd;
     }
 
+    //helper-3
+    // To prevent deadlocks by assessing new ui-cmd
+    bool is_escape_command(const geometry_msgs::msg::Twist &cmd) const
+    {
+        // If no meaningful command, don't treat it as escape
+        const double EPS_V = 1e-3;
+        const double EPS_W = 1e-3;
+
+        const double v = cmd.linear.x;
+        const double w = cmd.angular.z;
+
+        if (std::fabs(v) < EPS_V && std::fabs(w) < EPS_W) return false;
+
+        // Determine which side the closest obstacle is on
+        const std::string dir = classify_direction(min_angle_);
+
+        if (dir == "front") {
+            // Obstacle ahead: escaping means moving backward
+            return (v < -EPS_V);
+        }
+        if (dir == "left") {
+            // Obstacle to the left: escaping means turning right (negative yaw rate)
+            return (w < -EPS_W);
+        }
+        if (dir == "right") {
+            // Obstacle to the right: escaping means turning left (positive yaw rate)
+            return (w > EPS_W);
+        }
+
+        // Fallback: if unknown direction, allow only backward
+        return (v < -EPS_V);
+    }
+
+
     //for event based logging (to prevent flooding the terminal)
     bool unsafe_logged_{false};
     bool new_cmd_received_{false};
@@ -389,13 +440,13 @@ private:
     double yaw_tol_{0.25};    // rad tolerance for rotate-first
 
     // srv variables 
-    rclcpp::Service<assignment2_rt::srv::GetAverageCmd>::SharedPtr srv_get_avg_;
+    rclcpp::Service<assignment2_rt_msgs::srv::GetAverageCmd>::SharedPtr srv_get_avg_;
     std::deque<std::pair<double,double>> last5_cmds_;   // (v, w)
 
-    rclcpp::Service<assignment2_rt::srv::SetThreshold>::SharedPtr srv_set_threshold_;
+    rclcpp::Service<assignment2_rt_msgs::srv::SetThreshold>::SharedPtr srv_set_threshold_;
 
     // publisher variables 
-    rclcpp::Publisher<assignment2_rt::msg::ClosestObstacle>::SharedPtr pub_closest_;
+    rclcpp::Publisher<assignment2_rt_msgs::msg::ClosestObstacle>::SharedPtr pub_closest_;
     double threshold_{0.6};   // default for now (Step 4 will make it adjustable)
 
 
